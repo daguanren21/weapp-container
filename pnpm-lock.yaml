@@ -181,6 +181,9 @@ importers:
       '@weapp-container/vitest':
         specifier: workspace:*
         version: link:packages/vitest
+      '@wevu/pixijs':
+        specifier: 0.1.0
+        version: 0.1.0
       eslint:
         specifier: 10.17.0
         version: 10.17.0(jiti@2.7.0)(supports-color@7.2.0)
@@ -2039,6 +2042,15 @@ packages:
   '@weapp-vite/wxml@0.1.0-alpha.1':
     resolution: {integrity: sha512-3SzeEmEmZFrF/VyUxDK7FR/2gRgKjmlZGygp+DjXCUpPkKvt81JkF3xgoIN6XT+/45mDX5XNXGVVEBrKNrwNGg==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
+
+  '@wevu/pixijs@0.1.0':
+    resolution: {integrity: sha512-C9zqwDGldtnFjxujGb3QKtR5JwD1pmL0+AOW6VEy3EQCadFEMeL3kG1jd+1AO6C1lPubzcCrwtMuOgdeZ1rYtA==}
+    engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
+    peerDependencies:
+      wevu: 7.14.0
+    peerDependenciesMeta:
+      wevu:
+        optional: true
 
   '@yuku-toolchain/darwin-arm64@0.30.2':
     resolution: {integrity: sha512-OiAT1wBr+OE73Z4Q95CysZUwMhKPxhdJ5HpdmsUSjtbttTxgjebQb7KJFp6o4Zw0tkSDXkKLjnu8PajmG5aUdg==}
@@ -6439,6 +6451,8 @@ snapshots:
   '@weapp-vite/wxml@0.1.0-alpha.1':
     dependencies:
       entities: 8.1.0
+
+  '@wevu/pixijs@0.1.0': {}
 
   '@yuku-toolchain/darwin-arm64@0.30.2':
     optional: true

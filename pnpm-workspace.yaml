@@ -15,3 +15,4 @@ overrides:
 minimumReleaseAgeExclude:
   - '@icebreakers/monorepo@6.6.12'
   - repoctl@6.6.12
+  - '@wevu/pixijs@0.1.0'

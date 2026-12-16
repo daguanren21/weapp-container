@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@12.11.2",
   "scripts": {
-    "demo:fleet": "node examples/apps/qianfan-du/build.mjs",
+    "demo:fleet": "tsc -p examples/apps/qianfan-du/tsconfig.build.json && node examples/apps/qianfan-du/build.mjs",
     "demo:shop:pack": "node scripts/package-shop-demo.ts --platform web-wasm",
     "demo:shop:browser": "node scripts/shop-demo-browser-smoke.ts",
     "demo:shop:static-browser": "node scripts/shop-demo-static-browser-smoke.ts",
@@ -131,6 +131,7 @@
     "@types/node": "^26.6.12",
     "@weapp-container/node": "workspace:*",
     "@weapp-container/vitest": "workspace:*",
+    "@wevu/pixijs": "0.1.0",
     "eslint": "10.17.0",
     "fflate": "0.8.3",
     "qrcode": "1.5.4",

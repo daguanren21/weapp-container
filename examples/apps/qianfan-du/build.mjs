@@ -1,28 +1,20 @@
-import { execFileSync } from 'node:child_process'
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { zipSync } from 'fflate'
 import { build } from 'vite'
 import { packContainer } from '../../../tools/container-manifest/src/index.ts'
-import { prepareGraphics } from './graphics/prepare.mjs'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 const repo = resolve(root, '../../..')
 const output = join(repo, 'artifacts/qianfan-du')
-const src = await prepareGraphics(join(repo, '.cache/qianfan-du'))
-const alias = {
-  '@wevu/pixijs/2d': join(src, '2d/index.ts'),
-  '@wevu/pixijs/game': join(src, 'gameEntry.ts'),
-}
-const tsconfig = join(output, 'tsconfig.json')
 const game = join(output, 'game')
 const web = join(output, 'web')
 const pack = join(output, 'pack')
 const license = join(root, 'graphics/LICENSE.upstream')
 const banner = `/*! @wevu/pixijs\n${await readFile(license, 'utf8')}*/\n`
 const common = {
-  root, configFile: false, resolve: { alias }, base: './',
+  root, configFile: false, base: './',
   plugins: [{
     name: 'qianfan-du-license',
     enforce: 'post',
@@ -34,15 +26,6 @@ const common = {
   }],
 }
 
-await mkdir(output, { recursive: true })
-await writeFile(tsconfig, JSON.stringify({
-  compilerOptions: {
-    strict: true, noEmit: true, skipLibCheck: true, target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler',
-    types: ['vite/client'], paths: Object.fromEntries(Object.entries(alias).map(([id, path]) => [id, [path]])),
-  },
-  include: [join(root, 'src/**/*.ts')],
-}))
-execFileSync(process.execPath, [join(repo, 'node_modules/typescript/bin/tsc'), '-p', tsconfig], { stdio: 'inherit' })
 await build({
   ...common,
   publicDir: false,

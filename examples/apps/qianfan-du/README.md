@@ -7,7 +7,7 @@
 <a id="build"></a>
 ## 构建和运行
 
-在核心仓库根目录使用 Node.js 24.22.2+（24.x）、pnpm 12.11.2 与支持稀疏检出的 Git。首次构建需要连接 GitHub，后续使用 `.cache/qianfan-du` 下的版本缓存。
+在核心仓库根目录使用 Node.js 24.22.2+（24.x）和 pnpm 12.11.2。安装依赖时从 npm 获取锁定的 `@wevu/pixijs`，构建时不再下载源码。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -28,10 +28,10 @@ cargo run -p container-simulator --features quickjs-native -- \
 ## 从首帧到通关
 
 1. [入口](src/games/fleet.ts) 用 `getViewportContent()` 扣除安全区，再把画布触点变换到 360 × 696 的场景。切后台时暂停并清空未结束的操作。
-2. [启航画面](src/games/fleet/departure.ts) 用场景树先画出帆船，再逐张加载图集。载入失败时仅重试缺失的图片。[容器入口](src/container.ts) 把两张 PNG 内联到 `imageSources`，不要求宿主把清单资源映射为文件；[Web 入口](src/web.ts) 使用同源静态图片。
+2. [启航画面](src/games/fleet/departure.ts) 用场景树先画出帆船，再逐张加载图集。载入失败时仅重试缺失的图片。[容器入口](src/container.ts) 通过 `startMiniGame` 的 `host` 转换触点坐标和时间戳，用 `loadImage` 解码内联 PNG；[Web 入口](src/web.ts) 使用 `startWebGame` 加载同源静态图片。
 3. [航行规则](src/games/fleet/voyage.ts) 用固定时间步推进船队。改变 `spawn()` 和 `follow()` 可设计新的来船路线与队形。[海面](src/games/fleet/sea.ts) 复用精灵显示位置、耐久和效果，补给选择期间停止计时。
 
 <a id="sources"></a>
 ## 来源和许可
 
-游戏、图集与水墨题签取自[《千帆渡》原始案例](https://github.com/weapp-vite/weapp-vite/tree/bd449c4d6e9d9da246e23e7c6c0dcd2a27f18eb4/apps/wevu-graphics-games)，图像使用生成式工具制作并经裁切、抠图和合图。图形库取自[固定版本的 @wevu/pixijs](https://github.com/weapp-vite/weapp-vite/tree/568964306fd49a2384a80c7f05d47f1eedb50e7f/packages-runtime/wevu-pixijs)，保留 [MIT 许可](graphics/LICENSE.upstream)。[取源脚本](graphics/prepare.mjs) 只检出图形库源码，不改动仓库固定的编译器子模块。
+游戏、图集与水墨题签取自[《千帆渡》原始案例](https://github.com/weapp-vite/weapp-vite/tree/bd449c4d6e9d9da246e23e7c6c0dcd2a27f18eb4/apps/wevu-graphics-games)，图像使用生成式工具制作并经裁切、抠图和合图。图形库使用 [@wevu/pixijs](https://www.npmjs.com/package/@wevu/pixijs) 的 `/2d` 和 `/game` 公开入口，保留 [MIT 许可](graphics/LICENSE.upstream)。
