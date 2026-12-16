@@ -97,6 +97,8 @@ Start-Process "$env:USERPROFILE\Downloads\weapp-container-devtools-windows-x86_6
 
 ## 小游戏
 
+**[千帆渡：从地图到可导入的小游戏](examples/apps/qianfan-du/)**。在仓库根目录执行 `pnpm demo:fleet`，将同一套 TypeScript 玩法构建为 Web 试玩版和可导入的 `artifacts/qianfan-du/qianfan-du.zip`。示例包含原创图集、首帧加载、阵型切换、双指输入和进度存档。首次构建需要连接 GitHub 获取锁定的 `@wevu/pixijs` 源码，详情见[案例说明](examples/apps/qianfan-du/README.md)。
+
 使用 `--game` 打包未加密、已解包的小游戏产物，并通过 QuickJS simulator 启动：
 
 ```sh

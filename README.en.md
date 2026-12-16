@@ -95,6 +95,8 @@ For a ZIP package, run `Unblock-File` on the ZIP before extracting it. If SmartS
 
 ## Mini-games
 
+**[Qianfan Du: from a nautical chart to an importable mini-game](examples/apps/qianfan-du/)**. Run `pnpm demo:fleet` at the repository root to build the same TypeScript game for browsers and for the container (`artifacts/qianfan-du/qianfan-du.zip`). The example includes original atlases, a first-frame loading scene, formation changes, multi-touch and saved progress. The first build fetches pinned `@wevu/pixijs` sources from GitHub. See the [case study](examples/apps/qianfan-du/README.en.md).
+
 Pack and run an unpacked mini-game build with the QuickJS simulator:
 
 ```sh

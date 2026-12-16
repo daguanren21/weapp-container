@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "原生 SDK、DevTools 与核心运行库仍无稳定版；工具链 npm 的非 prerelease 版本不是稳定产品发行。",
-      "reviewedChineseSha256": "a136b326b6ca613195a441d0387272d1d0311519bb5b5dabbc209a74bf8a92bd",
+      "reviewedChineseSummary": "原生 SDK、DevTools 与核心运行库仍无稳定版；补充千帆渡示例的双端构建和依赖要求。",
+      "reviewedChineseSha256": "0ebaeb04d6b489c592e328d08aef415eedc3b8e76826d6704a05ca4d2c668774",
       "legacyHeadingIds": []
     },
     {
@@ -409,6 +409,19 @@
       "reviewedChineseSummary": "开发播放器正确性测试套件（预览版.5 源码）",
       "reviewedChineseSha256": "e126e9827c362dce286d4ef75499d6f4d1b347fa3b955cb69e4492d615adbbb8",
       "legacyHeadingIds": []
+    },
+    {
+      "id": "examples/apps/qianfan-du/README",
+      "zh": "examples/apps/qianfan-du/README.md",
+      "en": "examples/apps/qianfan-du/README.en.md",
+      "section": "examples",
+      "source": {
+        "repository": "weapp-container/weapp-container",
+        "path": "examples/apps/qianfan-du/README.md"
+      },
+      "legacyHeadingIds": [],
+      "reviewedChineseSha256": "25ef91f529181d94702600a77be4dd4789a507185fc0c571b2a57417fac57650",
+      "reviewedChineseSummary": "双入口、加载操控、构建和版本化来源；使用固定的上游公开图形库源码。"
     },
     {
       "id": "examples/apps/reference-app/README",
