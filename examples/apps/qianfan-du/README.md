@@ -34,4 +34,4 @@ cargo run -p container-simulator --features quickjs-native -- \
 <a id="sources"></a>
 ## 来源和许可
 
-游戏、图集与水墨题签取自[《千帆渡》原始案例](https://github.com/weapp-vite/weapp-vite/tree/568964306fd49a2384a80c7f05d47f1eedb50e7f/apps/wevu-graphics-games)，图像使用生成式工具制作并经裁切、抠图和合图。图形库取自[同一版本的 @wevu/pixijs](https://github.com/weapp-vite/weapp-vite/tree/568964306fd49a2384a80c7f05d47f1eedb50e7f/packages-runtime/wevu-pixijs)，保留 [MIT 许可](graphics/LICENSE.upstream)。[取源脚本](graphics/prepare.mjs) 只检出图形库源码，不改动仓库固定的编译器子模块。
+游戏、图集与水墨题签取自[《千帆渡》原始案例](https://github.com/weapp-vite/weapp-vite/tree/bd449c4d6e9d9da246e23e7c6c0dcd2a27f18eb4/apps/wevu-graphics-games)，图像使用生成式工具制作并经裁切、抠图和合图。图形库取自[固定版本的 @wevu/pixijs](https://github.com/weapp-vite/weapp-vite/tree/568964306fd49a2384a80c7f05d47f1eedb50e7f/packages-runtime/wevu-pixijs)，保留 [MIT 许可](graphics/LICENSE.upstream)。[取源脚本](graphics/prepare.mjs) 只检出图形库源码，不改动仓库固定的编译器子模块。
