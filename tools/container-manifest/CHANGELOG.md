@@ -1,5 +1,15 @@
 # @weapp-container/container-manifest
 
+## 1.0.3
+
+### Patch Changes
+
+- 清单把 `wx.getUserInfo`、`wx.showShareMenu`、`wx.hideShareMenu` 和 `wx.hideHomeButton` 记为部分能力。资料接口只对应公开昵称和头像，分享菜单与首页按钮只是本地标记，不是微信会话。
+
+- 发布只读小程序语言服务 `@weapp-container/lsp`。清单工具和 agent 升级兼容依赖；工作区依赖会连带发布 node、vite 和 vitest。
+
+- AppService 默认接受 TypeScript、ESM 和 CommonJS 脚本。页面、组件、应用和小游戏入口按 `.js`、`.mjs`、`.cjs`、`.ts`、`.mts`、`.cts` 解析，已有 `.js` 优先；TypeScript 只做类型擦除。
+
 ## 1.0.2
 
 ### Patch Changes
