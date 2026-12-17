@@ -1,5 +1,11 @@
 # @weapp-container/lsp
 
+## 0.1.2
+
+### Patch Changes
+
+- 修复 npm 安装后的源码查询命令无法定位打包语言服务的问题。
+
 ## 0.1.1
 
 ### Patch Changes
