@@ -1,5 +1,14 @@
 # @weapp-container/agent
 
+## 0.1.5
+
+### Patch Changes
+
+- 发布只读小程序语言服务 `@weapp-container/lsp`。清单工具和 agent 升级兼容依赖；工作区依赖会连带发布 node、vite 和 vitest。
+
+- Updated dependencies:
+  - @weapp-container/container-manifest@1.0.3
+
 ## 0.1.4
 
 ### Patch Changes
