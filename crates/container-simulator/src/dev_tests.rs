@@ -540,6 +540,7 @@ fn watch_command_uses_public_api_receipt_adapter() {
         Path::new("/tmp/workspace"),
         Path::new("/tmp/reference-app"),
         Path::new("/tmp/reference-app/dist"),
+        None,
     );
     let args = command
         .get_args()
@@ -558,6 +559,19 @@ fn watch_command_uses_public_api_receipt_adapter() {
             "--output-root".into(),
             "/tmp/reference-app/dist".into(),
         ]
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn command_paths_strip_verbatim_windows_prefix_before_node_boundary() {
+    assert_eq!(
+        command_path(Path::new(r"\\?\C:\Users\runner\project")),
+        PathBuf::from(r"C:\Users\runner\project")
+    );
+    assert_eq!(
+        command_path(Path::new(r"\\?\UNC\server\share\project")),
+        PathBuf::from(r"\\server\share\project")
     );
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
@@ -14,6 +14,16 @@ import {
 } from './simulator-watch.ts'
 
 const tick = () => new Promise(resolveTick => setImmediate(resolveTick))
+
+test('direct execution uses Node entry identity for native Windows namespace paths too', () => {
+  const script = fileURLToPath(new URL('./simulator-watch.ts', import.meta.url))
+  const paths = process.platform === 'win32' ? [script, `\\\\?\\${script}`] : [script]
+  for (const path of paths) {
+    const result = spawnSync(process.execPath, [path, '--invalid'], { encoding: 'utf8' })
+    assert.equal(result.status, 1, JSON.stringify(result))
+    assert.match(result.stderr, /invalid watch adapter argument/)
+  }
+})
 
 test('watch backend defaults to polling on macOS and native elsewhere, with explicit overrides', () => {
   for (const platform of ['darwin', 'linux', 'win32']) {
@@ -218,8 +228,21 @@ test('public compiler setup prebuilds npm, recovers consumed initial END, and cl
       assert.equal(options.outputRoot, f.outputRoot)
       assert.equal(options.inlineConfig.weapp.hmr.runtime, 'classic')
       assert.equal(options.inlineConfig.build.outDir, f.outputRoot)
-      assert.deepEqual(options.inlineConfig.server.watch, resolveWatchBackend().options)
-      assert.deepEqual(options.inlineConfig.build.watch.chokidar, options.inlineConfig.server.watch)
+      const { ignored, ...backendOptions } = options.inlineConfig.server.watch
+      assert.deepEqual(backendOptions, resolveWatchBackend().options)
+      for (const path of ['.weapp-container', '.weapp-container/agent/jobs/test.json', '.weapp-vite/state.json', 'dist/app.json']) {
+        assert.equal(ignored(resolve(f.project, path)), true, path)
+        assert.equal(ignored(path), true, path)
+      }
+      assert.equal(ignored(resolve(f.receiptRoot, 'receipts/build.json')), true)
+      for (const path of ['src/pages/index/index.wxml', 'vite.config.ts', '.weapp-container-source/index.js', 'preview/host-fixtures.json']) {
+        assert.equal(ignored(resolve(f.project, path)), false, path)
+      }
+      assert.deepEqual(options.inlineConfig.build.watch.chokidar, backendOptions)
+      const excluded = path => options.inlineConfig.build.watch.exclude.some(pattern => pattern.test(path.replaceAll('\\', '/')))
+      assert.equal(excluded(resolve(f.project, '.weapp-container/agent/jobs/test.json')), true)
+      assert.equal(excluded(resolve(f.receiptRoot, 'receipts/build.json')), true)
+      assert.equal(excluded(resolve(f.project, 'src/pages/index/index.wxml')), false)
       plugin = options.inlineConfig.plugins[0]
       return {
         npmService: { async build() { calls.push('npm'); f.write('app.json', 'npm-only') } },
@@ -265,7 +288,10 @@ for (const backend of ['native', 'polling']) {
       async createCompilerContext(options) {
         contexts += 1
         const expected = resolveWatchBackend(backend).options
-        assert.deepEqual(options.inlineConfig.server.watch, expected)
+        const { ignored, ...backendOptions } = options.inlineConfig.server.watch
+        assert.deepEqual(backendOptions, expected)
+        assert.equal(ignored(resolve(f.project, '.weapp-container/preview.json')), true)
+        assert.equal(ignored(resolve(f.project, 'src/app.js')), false)
         assert.deepEqual(options.inlineConfig.build.watch.chokidar, expected)
         assert.notEqual(options.inlineConfig.server.watch, options.inlineConfig.build.watch.chokidar)
         const plugin = options.inlineConfig.plugins[0]

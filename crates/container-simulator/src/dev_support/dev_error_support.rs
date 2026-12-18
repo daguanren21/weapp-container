@@ -50,6 +50,8 @@ pub struct DevConfig {
     /// discovery checks the launch checkout, executable ancestry, then the
     /// application project's ancestry.
     pub workspace_root: Option<PathBuf>,
+    /// Explicit installed resources, with no source-checkout discovery.
+    pub toolchain: Option<crate::development_toolchain::DevelopmentToolchain>,
     /// Explicit compiler identity claim recorded in every portable manifest.
     /// When omitted or blank, each successful receipt supplies its effective
     /// compiler identity; legacy receipts remain explicitly `unknown`.
@@ -86,6 +88,7 @@ impl DevConfig {
             wv_bin: PathBuf::from("wv"),
             node_bin: PathBuf::from("node"),
             workspace_root: None,
+            toolchain: None,
             compiler_commit: None,
             engine: simulator.engine,
             pack_consumer: DevPackConsumer::LocalRuntime,
@@ -530,20 +533,19 @@ fn stop_owned_watch_process(child: &mut OwnedProcess) {
 
 fn spawn_pack_output(
     node_bin: &Path,
-    workspace_root: &Path,
+    packer: &Path,
     input: &Path,
     output: &Path,
     compiler_commit: &str,
     project_snapshot: Option<&Path>,
     resolve_root: &Path,
 ) -> Result<OwnedProcess, DevError> {
-    let packer = workspace_root.join("tools/container-manifest/bin/container-pack.mjs");
     if !packer.is_file() {
         return Err(DevError::PackerNotFound);
     }
     let mut command = Command::new(node_bin);
     command
-        .arg(&packer)
+        .arg(packer)
         .arg(input)
         .arg("--out")
         .arg(output)
@@ -553,7 +555,7 @@ fn spawn_pack_output(
         .arg(compiler_commit)
         .arg("--diagnostic-json")
         .arg(output.join(".pack-error.json"))
-        .current_dir(workspace_root)
+        .current_dir(packer.parent().ok_or(DevError::PackerNotFound)?)
         .stdin(Stdio::null())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit());
@@ -751,22 +753,47 @@ fn resolve_wv_bin(wv_bin: &Path, workspace_root: &Path) -> PathBuf {
     }
 }
 
+/// `std::fs::canonicalize` returns verbatim (`\\?\\`) paths on Windows.
+/// Node's path tooling treats that spelling as a POSIX-looking `/?/C:/...`
+/// path when it crosses the process boundary, so pass a conventional Win32
+/// spelling to the JavaScript compiler and watcher.
+fn command_path(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let value = path.to_string_lossy();
+        if let Some(rest) = value.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = value.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
+    }
+    path.to_path_buf()
+}
+
 fn watch_adapter_command(
     node_bin: &Path,
     wv_bin: &Path,
     workspace_root: &Path,
     project: &Path,
     output: &Path,
+    toolchain: Option<&crate::development_toolchain::DevelopmentToolchain>,
 ) -> Command {
-    let mut command = Command::new(node_bin);
+    let mut command = Command::new(command_path(node_bin));
     command
-        .arg(workspace_root.join("scripts/simulator-watch.ts"))
+        .arg(
+            toolchain
+                .map(|value| command_path(&value.watch_adapter))
+                .unwrap_or_else(|| {
+                    command_path(&workspace_root.join("scripts/simulator-watch.ts"))
+                }),
+        )
         .arg("--project")
-        .arg(project)
+        .arg(command_path(project))
         .arg("--wv-bin")
-        .arg(resolve_wv_bin(wv_bin, workspace_root))
+        .arg(command_path(&resolve_wv_bin(wv_bin, workspace_root)))
         .arg("--output-root")
-        .arg(output);
+        .arg(command_path(output));
     command
 }
 
@@ -887,4 +914,3 @@ fn resolve_watch_output(project: &Path) -> PathBuf {
     }
     project.join("dist")
 }
-

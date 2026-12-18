@@ -1,6 +1,6 @@
 // @ts-nocheck
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable, Writable } from 'node:stream'
@@ -60,7 +60,7 @@ test('scaffolds editable projects and never overwrites an occupied destination',
     assert.equal(app.window.navigationBarTitleText, '青禾 "生活"')
     const project = await inspectProject(second)
     assert.equal(project.pages[0], 'pages/index/index')
-    assert.ok(project.diagnostics.some(diagnostic => diagnostic.code === 'WARN_COMPILER_NOT_INSTALLED'))
+    assert.equal(project.scripts.preview, 'weapp-container-agent preview start --project . --host-fixtures preview/host-fixtures.json')
     await assert.rejects(() => createProject(first, 'replacement'), error => errorCode(error) === 'ERR_PROJECT_EXISTS')
     assert.deepEqual(JSON.parse(await readFile(join(first, 'src/app.json'), 'utf8')), app)
     await writeFile(join(second, 'src/app.json'), '{invalid')
@@ -322,9 +322,139 @@ server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web s
     assert.match(started.url, /^http:\/\/127\.0\.0\.1:\d+\/$/)
     assert.equal((await preview.status()).status, 'ready')
   } finally {
-    await preview.stop()
+    await Promise.all([preview.stop(), preview.stop()])
   }
   assert.equal((await preview.status()).status, 'closed')
+})
+
+test.each([false, true])('PreviewStore preserves unexpected simulator exit evidence after announcement=%s', async announced => {
+  const root = await fixture()
+  const simulator = join(root, 'exiting-simulator.mjs')
+  await writeFile(simulator, announced ? `import { createServer } from 'node:http'
+const server = createServer((_request, response) => {
+  response.writeHead(200, { 'content-type': 'application/json' })
+  response.end(JSON.stringify({ status: 'starting' }))
+})
+server.listen(0, '127.0.0.1', () => {
+  process.stdout.write('weapp-simulator: web surface http://127.0.0.1:' + server.address().port + '\\n')
+  setTimeout(() => process.exit(23), 300)
+})
+` : `process.stdout.end(); setTimeout(() => { process.stderr.write('fixture simulator failed\\n'); process.exit(23) }, 50)`)
+  const preview = new PreviewStore(root)
+  try {
+    await assert.rejects(() => preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 5000 }),
+      error => errorCode(error) === 'ERR_PREVIEW_PROCESS_EXIT' && /code 23/.test(error.message))
+    const failure = JSON.parse(await readFile(`${preview.file}.error`, 'utf8'))
+    assert.equal(failure.code, 'ERR_PREVIEW_PROCESS_EXIT')
+    const logs = await (await import('node:fs/promises')).readdir(join(root, '.weapp-container', 'preview'))
+    assert.ok(logs.some(file => file.endsWith('.daemon.log')))
+    if (!announced) {
+      const simulatorLog = logs.find(file => file.endsWith('.log') && !file.endsWith('.daemon.log'))
+      assert.match(await readFile(join(root, '.weapp-container', 'preview', simulatorLog), 'utf8'), /fixture simulator failed/)
+    }
+  } finally {
+    await preview.stop()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('PreviewStore reports first-build diagnostics instead of waiting for the readiness timeout', async () => {
+  const root = await fixture()
+  const simulator = join(root, 'failing-simulator.mjs')
+  await writeFile(simulator, `import { createServer } from 'node:http'
+const server = createServer((request, response) => {
+  if (request.url === '/api/state') {
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({ status: 'starting', diagnostics: [{ severity: 'error', code: 'BUILD_FAILED', message: 'compiler failed to create the first pack' }] }))
+    return
+  }
+  response.writeHead(404); response.end()
+})
+server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web surface http://127.0.0.1:' + server.address().port + '\\n'))
+`)
+  const preview = new PreviewStore(root)
+  try {
+    await assert.rejects(
+      () => preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 5000 }),
+      error => errorCode(error) === 'ERR_PREVIEW_BUILD_FAILED' && /BUILD_FAILED: compiler failed to create the first pack/.test(error.message),
+    )
+  } finally {
+    await preview.stop()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('PreviewStore includes the last simulator state when preview readiness times out', async () => {
+  const root = await fixture()
+  const simulator = join(root, 'pending-simulator.mjs')
+  await writeFile(simulator, `import { createServer } from 'node:http'
+const server = createServer((request, response) => {
+  if (request.url === '/api/state') {
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({ status: 'starting', revision: 0, diagnostics: [] }))
+    return
+  }
+  response.writeHead(404); response.end()
+})
+server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web surface http://127.0.0.1:' + server.address().port + '\\n'))
+`)
+  const preview = new PreviewStore(root)
+  try {
+    await assert.rejects(
+      () => preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 5000 }),
+      error => errorCode(error) === 'ERR_PREVIEW_READY_TIMEOUT'
+        && /"simulatorStatus":"starting"/.test(error.message)
+        && /"revision":0/.test(error.message),
+    )
+  } finally {
+    await preview.stop()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('PreviewStore reports a simulator state endpoint that cannot be reached', async () => {
+  const root = await fixture()
+  const simulator = join(root, 'unreachable-simulator.mjs')
+  await writeFile(simulator, `import { createServer } from 'node:http'
+const server = createServer((request, response) => {
+  response.writeHead(503); response.end('not ready')
+})
+server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web surface http://127.0.0.1:' + server.address().port + '\\n'))
+`)
+  const preview = new PreviewStore(root)
+  try {
+    await assert.rejects(
+      () => preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 5000 }),
+      error => errorCode(error) === 'ERR_PREVIEW_READY_TIMEOUT'
+        && /"stateError":\{"name":"Error","message":"\/api\/state returned HTTP 503"\}/.test(error.message),
+    )
+  } finally {
+    await preview.stop()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('PreviewStore authenticates a project through its canonical filesystem path', async () => {
+  const root = await fixture()
+  const alias = join(root, '..', `${root.split(/[\\/]/).at(-1)}-alias`)
+  await symlink(root, alias, process.platform === 'win32' ? 'junction' : undefined)
+  const stateRoot = join(alias, '.weapp-container')
+  await mkdir(stateRoot, { recursive: true })
+  await writeFile(join(stateRoot, 'preview.json'), JSON.stringify({
+    schemaVersion: 2,
+    project: await realpath(root),
+    controlUrl: 'http://127.0.0.1:1234/',
+    token: 'a'.repeat(64),
+  }))
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response(JSON.stringify({ status: 'ready', url: 'http://127.0.0.1:4321/' }), { status: 200 })
+  try {
+    assert.equal((await new PreviewStore(alias).status()).status, 'ready')
+  } finally {
+    globalThis.fetch = originalFetch
+    await rm(alias, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('PreviewStore rejects control targets outside loopback before making a request', async () => {

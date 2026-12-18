@@ -8,10 +8,10 @@ import { execFileSync } from 'node:child_process'
 import { isDeepStrictEqual } from 'node:util'
 import rendererPins from './devtools-renderer-pins.json' with { type: 'json' }
 import { createPlatformInstaller, preparePlatformPayload } from './lib/devtools-installers.ts'
-import { compatibilityMetadata } from './devtools-compatibility.ts'
+import { compatibilityMetadata, DEVTOOLS_COMPATIBILITY } from './devtools-compatibility.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const COMPILER_COMMIT = '0ad7ba6269b97c03ec95de9e6c9e9e2d8773f84e'
+const COMPILER_COMMIT = DEVTOOLS_COMPATIBILITY.compiler.commit
 const NODE_VERSION = '24.22.2'
 const CANVASKIT_VERSION = rendererPins.canvaskitVersion
 const CANVASKIT = rendererPins.assets
@@ -92,6 +92,15 @@ function run(command, args, cwd = root) {
   return execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 ** 2 }).trim()
 }
 
+export function extractArchive(archive, destination, { compressed = true, stripComponents = 0 } = {}) {
+  // GNU tar treats a colon in -f as a remote host. Keep the archive operand
+  // explicitly relative, including when the caller supplies a Windows drive.
+  const directory = dirname(archive)
+  run('tar', [compressed ? '-xzf' : '-xf', `./${basename(archive)}`,
+    ...(stripComponents ? [`--strip-components=${stripComponents}`] : []),
+    '-C', relative(directory, destination) || '.'], directory)
+}
+
 async function packageJson(directory) {
   return JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'))
 }
@@ -149,7 +158,7 @@ async function downloadPackage(name, version, temporaryRoot) {
   }
   await writeFile(archivePath, archive)
   await mkdir(source, { recursive: true })
-  run('tar', ['-xzf', archivePath, '--strip-components=1', '-C', source])
+  extractArchive(archivePath, source, { stripComponents: 1 })
   await rm(archivePath, { force: true })
   return source
 }
@@ -269,6 +278,8 @@ export async function copyCompiler(targetRoot, target, temporaryRoot, sourceWork
 async function copyManifestPacker(targetRoot, target, temporaryRoot) {
   const sourcePackage = join(root, 'tools/container-manifest')
   const destination = join(targetRoot, 'tools/container-manifest')
+  await mkdir(destination, { recursive: true })
+  await cp(join(sourcePackage, 'compiler-compatibility.json'), join(destination, 'compiler-compatibility.json'))
   await mkdir(join(destination, 'bin'), { recursive: true })
   await cp(join(sourcePackage, 'dist'), join(destination, 'dist'), { recursive: true, dereference: true })
   await cp(join(sourcePackage, 'src/json-integrity.ts'), join(destination, 'src/json-integrity.ts'), { recursive: true, dereference: true })
@@ -291,7 +302,7 @@ async function fetchBytes(url) {
   return Buffer.from(await response.arrayBuffer())
 }
 
-async function prepareRendererAssets(targetRoot, temporaryRoot, suppliedAssets) {
+export async function prepareRendererAssets(targetRoot, temporaryRoot, suppliedAssets) {
   const expectedAsset = key => ({
     url: `/renderer-assets/${CANVASKIT[key].path}`,
     sha256: CANVASKIT[key].sha256,
@@ -326,7 +337,7 @@ async function prepareRendererAssets(targetRoot, temporaryRoot, suppliedAssets) 
   const archive = join(temporaryRoot, 'canvaskit.tgz')
   const archiveBytes = await fetchBytes(`https://registry.npmjs.org/canvaskit-wasm/-/canvaskit-wasm-${CANVASKIT_VERSION}.tgz`)
   await writeFile(archive, archiveBytes)
-  run('tar', ['-xzf', archive, '-C', temporaryRoot])
+  extractArchive(archive, temporaryRoot)
   const output = join(targetRoot, 'artifacts/dual-renderer-dev-assets')
   for (const value of Object.values(CANVASKIT)) await mkdir(dirname(join(output, value.path)), { recursive: true })
   const canvasSource = join(temporaryRoot, 'package')
@@ -359,8 +370,7 @@ async function prepareNode(targetRoot, target, temporaryRoot, suppliedNode) {
       const archiveName = `node-v${NODE_VERSION}-${nodeTarget}.${info.archive}`
       const archive = join(temporaryRoot, archiveName)
       await writeFile(archive, await fetchBytes(`https://nodejs.org/dist/v${NODE_VERSION}/${archiveName}`))
-      if (info.archive === 'zip') run('tar', ['-xf', archive, '-C', temporaryRoot])
-      else run('tar', ['-xzf', archive, '-C', temporaryRoot])
+      extractArchive(archive, temporaryRoot, { compressed: info.archive !== 'zip' })
       source = join(temporaryRoot, `node-v${NODE_VERSION}-${nodeTarget}`)
     }
     if (index === 0) await copyNodeRuntime(source, destination, info.archive === 'zip')
@@ -530,7 +540,7 @@ export async function packageDevtools({ target, output, version = '0.1.0-preview
   const metadata = {
     schemaVersion: 1, name: 'weapp-container-devtools', version, target, arch: NODE_TARGETS[target].cpu,
     sourceCommit: run('git', ['rev-parse', 'HEAD']), weappViteCommit: COMPILER_COMMIT,
-    weappViteVersion: '7.5.0', nodeVersion: NODE_VERSION, canvaskitVersion: CANVASKIT_VERSION,
+    weappViteVersion: DEVTOOLS_COMPATIBILITY.compiler.version, nodeVersion: NODE_VERSION, canvaskitVersion: CANVASKIT_VERSION,
     packageManager: 'pnpm@12.11.2',
     channel: version.includes('-preview') ? 'preview' : 'stable',
     compatibility: compatibilityMetadata(),
