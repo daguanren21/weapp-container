@@ -21,3 +21,4 @@ minimumReleaseAgeExclude:
   - vite@8.4.4
   - '@isaacs/nonrecursive-glob-match@1.1.8'
   - minimatch@11.0.18
+  - '@wevu/pixijs@0.1.1-dev.20261219.1'
