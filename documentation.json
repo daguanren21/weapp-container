@@ -420,8 +420,8 @@
         "path": "examples/apps/qianfan-du/README.md"
       },
       "legacyHeadingIds": [],
-      "reviewedChineseSha256": "9316f5dd260af39e00b84b54e93699692a71de5c089a54345322ab6be41c8e7d",
-      "reviewedChineseSummary": "使用 npm 发布的 @wevu/pixijs 构建 Web 和容器两个版本，说明图集加载、触控与存档。"
+      "reviewedChineseSha256": "6bfff92f939099f456006ec2c76ae7d3afa8109bd3b8640b9d6f95b5671061e4",
+      "reviewedChineseSummary": "固定 npm 预发布版 @wevu/pixijs，说明双端构建、内联图集、快划与存档。"
     },
     {
       "id": "examples/apps/reference-app/README",

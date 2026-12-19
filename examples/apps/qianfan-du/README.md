@@ -7,7 +7,7 @@
 <a id="build"></a>
 ## 构建和运行
 
-在核心仓库根目录使用 Node.js 24.22.2+（24.x）和 pnpm 12.11.2。安装依赖时从 npm 获取锁定的 `@wevu/pixijs`，构建时不再下载源码。
+在核心仓库根目录使用 Node.js 24.22.2+（24.x）和 pnpm 12.11.2。安装依赖时从 npm 获取固定的预发布版 `@wevu/pixijs@0.1.1-dev.20261219.1`，构建时不再下载源码。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -27,8 +27,8 @@ cargo run -p container-simulator --features quickjs-native -- \
 <a id="implementation"></a>
 ## 从首帧到通关
 
-1. [入口](src/games/fleet.ts) 用 `getViewportContent()` 扣除安全区，再把画布触点变换到 360 × 696 的场景。切后台时暂停并清空未结束的操作。
-2. [启航画面](src/games/fleet/departure.ts) 用场景树先画出帆船，再逐张加载图集。载入失败时仅重试缺失的图片。[容器入口](src/container.ts) 通过 `startMiniGame` 的 `host` 转换触点坐标和时间戳，用 `loadImage` 解码内联 PNG；[Web 入口](src/web.ts) 使用 `startWebGame` 加载同源静态图片。
+1. [入口](src/games/fleet.ts) 用 `getViewportContent()` 扣除安全区，再把画布触点变换到 360 × 696 的场景。只有领航手指的坐标交给 `createFlickGesture()` 判断突进方向。切后台时暂停并清空未结束的操作。
+2. [启航画面](src/games/fleet/departure.ts) 用场景树先画出帆船，再逐张加载图集。载入失败时仅重试缺失的图片。[容器入口](src/container.ts) 通过 `startContainerGame` 接收触点和时间戳，用 `imageSources` 将图集路径映射到内联 PNG；[Web 入口](src/web.ts) 使用 `startWebGame` 加载同源静态图片。
 3. [航行规则](src/games/fleet/voyage.ts) 用固定时间步推进船队。改变 `spawn()` 和 `follow()` 可设计新的来船路线与队形。[海面](src/games/fleet/sea.ts) 复用精灵显示位置、耐久和效果，补给选择期间停止计时。
 
 <a id="sources"></a>

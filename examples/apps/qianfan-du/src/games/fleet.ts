@@ -4,7 +4,7 @@ import type { CanvasTarget, Game } from '../types'
 import type { Manifest, Port } from './fleet/harbor'
 import type { Actions, Art } from './fleet/paint'
 import { createRenderer2D } from '@wevu/pixijs/2d'
-import { createTapGesture, getViewportContent } from '@wevu/pixijs/game'
+import { createFlickGesture, createTapGesture, getViewportContent } from '@wevu/pixijs/game'
 import { createDeparture } from './fleet/departure'
 import { harbor } from './fleet/harbor'
 import { deep } from './fleet/paint'
@@ -48,8 +48,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
   let steering: number | undefined
   const keys = new Set<string>()
   const point = { x: 0, y: 0 }
-  let touchStart: number | undefined
-  let wallStart = 0
+  const flick = createFlickGesture({ onFlick: (dx, dy) => voyage?.dash(dx, dy) })
 
   function sailing() {
     return voyage?.phase === 'sailing' && !paused
@@ -69,6 +68,7 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
   function clearInput() {
     keys.clear()
     steering = undefined
+    flick.reset()
   }
   function clearOverlay() {
     clearInput()
@@ -166,8 +166,6 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
       }
       if (kind === 'start' && sailing() && steering === undefined && point.x >= 0 && point.x <= 360 && point.y >= 72 && point.y < 585) {
         steering = id
-        touchStart = detail?.timeStamp
-        wallStart = Date.now()
         keys.clear()
       }
       if (id !== steering || !voyage) {
@@ -177,21 +175,11 @@ export function createGame(canvas: CanvasTarget, context: MiniGameContext): Game
       if (kind === 'start' || kind === 'move') {
         voyage.move(point.x, point.y)
       }
-      else {
+      flick(kind, point.x, point.y, id, detail)
+      if (kind === 'end' || kind === 'cancel') {
         steering = undefined
         if (kind === 'cancel') {
           voyage.target = undefined
-        }
-        else if (detail) {
-          const elapsed = touchStart !== undefined && detail.timeStamp !== undefined
-            ? detail.timeStamp - touchStart
-            : Date.now() - wallStart
-          // 按同一触点的净位移判断快划，保留斜向突进和不同屏幕上的逻辑距离。
-          const dx = (x - detail.startX) / stage.scaleX
-          const dy = (y - detail.startY) / stage.scaleY
-          if (elapsed >= 0 && elapsed <= 250 && Math.hypot(dx, dy) >= 36) {
-            voyage.dash(dx, dy)
-          }
         }
       }
     },

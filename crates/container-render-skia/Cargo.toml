@@ -1,6 +1,6 @@
 [package]
 name = "weapp-container-render-skia"
-version = "0.1.0-preview.7.2"
+version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -25,21 +25,21 @@ skia-gpu-gles = ["skia-backend", "skia-safe/gl"]
 skia-gpu-metal = ["skia-backend", "skia-safe/metal", "dep:objc2", "dep:objc2-metal"]
 
 [dependencies]
-container-ir = { path = "../container-ir", package = "weapp-container-ir", version = "=0.1.0-preview.7.2" }
-container-core = { path = "../container-core", package = "weapp-container-core", version = "=0.1.0-preview.7.2" }
+container-ir = { path = "../container-ir", package = "weapp-container-ir", version = "=0.1.0" }
+container-core = { path = "../container-core", package = "weapp-container-core", version = "=0.1.0" }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 unicode-linebreak = "=0.1.5"
-unicode-segmentation = "=1.13.3"
+unicode-segmentation = "=1.14.0"
 ttf-parser = "=0.25.1"
-taffy = { version = "0.15.1", default-features = false, features = ["std", "taffy_tree", "flexbox", "block_layout", "content_size"] }
+taffy = { version = "0.16.1", default-features = false, features = ["std", "taffy_tree", "flexbox", "block_layout", "content_size"] }
 # Keep the feature set aligned with the renderer's actual API usage. PDF is
 # deliberately omitted: the portable renderer never creates PDF documents,
 # and OpenHarmony's libc++ currently lacks the C++20 ranges support required
 # by Skia's PDF sources. Omitting it keeps the GLES cross-build portable while
 # retaining the published binary cache for hosts that provide one.
-skia-safe = { version = "0.157.0", optional = true, default-features = false, features = ["binary-cache", "ganesh"] }
+skia-safe = { version = "0.159.0", optional = true, default-features = false, features = ["binary-cache", "ganesh"] }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 web-time = "1.1.0"

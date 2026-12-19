@@ -1,6 +1,6 @@
 {
   "name": "@weapp-container/node",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "type": "module",
   "description": "Isolated real-runtime mini-program integration testing",
   "license": "Apache-2.0",
@@ -26,6 +26,16 @@
       "require": {
         "types": "./dist/artifact.d.cts",
         "default": "./dist/artifact.cjs"
+      }
+    },
+    "./runtime": {
+      "import": {
+        "types": "./dist/runtime.d.mts",
+        "default": "./dist/runtime.mjs"
+      },
+      "require": {
+        "types": "./dist/runtime.d.cts",
+        "default": "./dist/runtime.cjs"
       }
     }
   },

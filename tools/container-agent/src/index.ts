@@ -16,6 +16,8 @@ import { jobStoreFor } from './job-store.ts'
 import { commandResult, runCommand } from './command.ts'
 import { copyVerifiedArtifact, readVerifiedRelease, validateReleaseVersion, verifyArtifactDigest, verifyReleasePack } from './release-artifacts.ts'
 import { stageWechatProject, uploadWechatProject } from './wechat-project.ts'
+import { installedToolchain } from './installed-toolchain.ts'
+import { waitForProcessesExit } from './preview-process.ts'
 export { digestDirectory } from './project-io.ts'
 export { JobStore } from './job-store.ts'
 export { runCommand } from './command.ts'
@@ -266,10 +268,15 @@ export async function initProject(projectRoot) {
   return { ...config, configPath }
 }
 
-function projectCompiler(projectRoot) {
+function projectCompiler(projectRoot, installedFallback = false) {
   try {
     const require = createRequire(join(projectRoot, 'package.json'))
-    const entry = require.resolve('weapp-vite/package.json')
+    let entry
+    try { entry = require.resolve('weapp-vite/package.json') }
+    catch (error) {
+      if (!installedFallback || error.code !== 'MODULE_NOT_FOUND') throw error
+      entry = createRequire(import.meta.url).resolve('weapp-vite/package.json')
+    }
     const metadata = require(entry)
     const bin = typeof metadata.bin === 'string' ? metadata.bin : metadata.bin?.wv
     return bin ? { entry: resolve(dirname(entry), bin), commit: metadata.gitHead } : null
@@ -353,7 +360,7 @@ export async function buildProject(projectRoot, options = {}) {
       await stageWechatProject(root, gameInput, wechatDirectory, true)
       build = { kind: 'staged-game', inputDirectory: gameInput }
     } else {
-      const compiler = !options.commandRunner && !options.wvBin && !process.env.WEAPP_CONTAINER_WV_BIN ? projectCompiler(root) : null
+      const compiler = !options.commandRunner && !options.wvBin && !process.env.WEAPP_CONTAINER_WV_BIN ? projectCompiler(root, !SOURCE_ENTRY) : null
       const wv = compiler ? process.execPath : await resolveWv(root, options.wvBin)
       const buildArgs = ['build', root, '-p', platform, '--outDir', output]
       if (compiler) buildArgs.unshift(compiler.entry)
@@ -460,36 +467,40 @@ export async function runPreviewDaemon(options) {
   const errorPath = options.errorPath ?? `${sessionPath}.error`
   const token = options.token
   if (!token) throw new AgentError('ERR_PREVIEW_CONTROL', 'Preview daemon requires an ownership token')
+  const compiler = options.wvBin ?? process.env.WEAPP_CONTAINER_WV_BIN ?? projectCompiler(root, !SOURCE_ENTRY)?.entry
   const simulator = options.simulatorCommand
     ? { command: options.simulatorCommand, prefix: options.simulatorPrefix ?? [], cwd: root }
-    : await simulatorBinary(root)
+    : await simulatorBinary(root, pathsRoot, compiler)
   const input = options.packDirectory ? ['--pack', options.packDirectory] : ['--project', root]
   const args = [...simulator.prefix, 'dev', ...input, '--surface', options.surface ?? 'web', '--engine', options.engine ?? 'quickjs', '--renderer', options.renderer ?? (options.packDirectory ? 'auto' : 'webview'), '--port', String(options.port ?? 0), '--out-dir', pathsRoot]
   if (options.hostFixtures) args.push('--host-fixtures', options.hostFixtures)
-  const compiler = options.wvBin ?? process.env.WEAPP_CONTAINER_WV_BIN ?? projectCompiler(root)?.entry
+  if (simulator.manifestPath) args.push('--toolchain-manifest', simulator.manifestPath)
+  args.push('--node-bin', process.execPath)
   if (compiler) args.push('--wv-bin', compiler)
   const log = createWriteStream(logPath, { mode: 0o600 })
   const child = spawn(simulator.command, args, { cwd: simulator.cwd, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
-  child.stdout.pipe(log)
-  child.stderr.pipe(log)
+  child.stdout.pipe(log, { end: false })
+  child.stderr.pipe(log, { end: false })
   let spawnError
+  let simulatorExit
   child.once('error', error => { spawnError = error })
+  const unexpectedExit = () => new AgentError('ERR_PREVIEW_PROCESS_EXIT', `Simulator exited unexpectedly with code ${simulatorExit?.code ?? child.exitCode} and signal ${simulatorExit?.signal ?? child.signalCode}. See ${logPath}`)
   const startedAt = now()
   let url
   const waitUntilReady = async () => {
     const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
     while (Date.now() < deadline) {
+      if (spawnError) throw new AgentError('ERR_PREVIEW_START_FAILED', `Could not start simulator: ${spawnError.message}`, { cause: spawnError })
+      if (simulatorExit || child.exitCode !== null || child.signalCode !== null) throw unexpectedExit()
       const content = await readProcessLog(logPath)
       const match = content.match(/weapp-simulator: (?:game )?web surface (http:\/\/127\.0\.0\.1:\d+\/?)/i)
       if (match) { url = match[1].endsWith('/') ? match[1] : `${match[1]}/`; return }
-      if (spawnError) throw new AgentError('ERR_PREVIEW_START_FAILED', `Could not start simulator: ${spawnError.message}`, { cause: spawnError })
-      if (child.exitCode !== null) throw new AgentError('ERR_PREVIEW_START_FAILED', `Simulator exited with code ${child.exitCode}. See ${logPath}`)
       await sleep(100, options.signal)
     }
     throw new AgentError('ERR_PREVIEW_START_FAILED', `Simulator did not announce a Web URL. See ${logPath}`)
   }
   const terminate = async () => {
-    if (child.exitCode !== null) return
+    if (simulatorExit || child.exitCode !== null || child.signalCode !== null) return
     if (process.platform !== 'win32') {
       try { process.kill(-child.pid, 'SIGTERM') } catch {}
     } else {
@@ -504,12 +515,23 @@ export async function runPreviewDaemon(options) {
   }
   let server
   let serverClosing = false
+  let stopping = false
+  let exitRecord
   const closeServer = () => {
-    if (!server || serverClosing) return
+    if (!server?.listening || serverClosing) return
     serverClosing = true
     server.close()
   }
-  const handleSignal = () => { void terminate().finally(closeServer) }
+  child.once('close', (code, signal) => {
+    simulatorExit = { code, signal }
+    if (stopping || spawnError) closeServer()
+    else {
+      const error = unexpectedExit()
+      exitRecord = writeJson(errorPath, { code: error.code, message: error.message }).catch(() => {})
+      void exitRecord.then(closeServer)
+    }
+  })
+  const handleSignal = () => { stopping = true; void terminate().finally(closeServer) }
   process.once('SIGINT', handleSignal)
   process.once('SIGTERM', handleSignal)
   try {
@@ -520,21 +542,31 @@ export async function runPreviewDaemon(options) {
       }
       if (request.url === '/status' && request.method === 'GET') {
         let state = null
-        try { state = await fetch(new URL('/api/state', url)).then(result => result.json()) } catch {}
-        response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ status: state?.status === 'ready' ? 'ready' : 'starting', url, project: root, logPath, startedAt, pid: child.pid, state })); return
+        let stateError = null
+        try {
+          const result = await fetch(new URL('/api/state', url), { signal: AbortSignal.timeout(1000) })
+          if (!result.ok) throw new Error(`/api/state returned HTTP ${result.status}`)
+          state = await result.json()
+        } catch (error) {
+          stateError = { name: error?.name ?? 'Error', message: error?.message ?? String(error) }
+        }
+        response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ status: state?.status === 'ready' ? 'ready' : 'starting', url, project: root, logPath, startedAt, pid: child.pid, state, stateError })); return
       }
       if (request.url === '/stop' && request.method === 'POST') {
+        stopping = true
         response.writeHead(202, { 'content-type': 'application/json' }); response.end(JSON.stringify({ stopping: true }));
         await terminate(); closeServer(); return
       }
       response.writeHead(404, { 'content-type': 'application/json' }); response.end(JSON.stringify({ error: 'not found' }))
     })
     await new Promise((resolvePromise, rejectPromise) => { server.once('error', rejectPromise); server.listen(0, '127.0.0.1', resolvePromise) })
+    const closed = new Promise(resolvePromise => server.once('close', resolvePromise))
+    if (simulatorExit) throw unexpectedExit()
     const address = server.address()
     const session = { schemaVersion: 2, pid: child.pid, daemonPid: process.pid, controlUrl: `http://127.0.0.1:${address.port}/`, url, project: root, packDirectory: options.packDirectory ?? null, logPath, token, startedAt }
     await writeJson(sessionPath, session)
-    child.once('close', () => { closeServer(); void rm(sessionPath, { force: true }) })
-    await new Promise(resolvePromise => server.once('close', resolvePromise))
+    await closed
+    if (!stopping) throw unexpectedExit()
   } catch (error) {
     await writeJson(errorPath, { code: error?.code ?? 'ERR_PREVIEW_START_FAILED', message: error?.message ?? String(error) }).catch(() => {})
     throw error
@@ -542,16 +574,22 @@ export async function runPreviewDaemon(options) {
     process.removeListener('SIGINT', handleSignal)
     process.removeListener('SIGTERM', handleSignal)
     await terminate()
+    await exitRecord
+    closeServer()
     log.end()
     await rm(sessionPath, { force: true })
   }
 }
 
-async function simulatorBinary(projectRoot) {
+async function simulatorBinary(projectRoot, toolchainDirectory, compiler) {
   const configured = process.env.WEAPP_CONTAINER_SIMULATOR_BIN
   if (configured) {
     if (await exists(configured)) return { command: configured, prefix: [], cwd: projectRoot }
     throw new AgentError('ERR_SIMULATOR_NOT_FOUND', `WEAPP_CONTAINER_SIMULATOR_BIN does not exist: ${configured}`)
+  }
+  if (!SOURCE_ENTRY) {
+    if (!compiler) throw new AgentError('ERR_COMPILER_NOT_FOUND', 'Install weapp-vite or provide --wv-bin.')
+    return installedToolchain(toolchainDirectory, compiler)
   }
   const binaryName = process.platform === 'win32' ? 'weapp-simulator.exe' : 'weapp-simulator'
   const candidates = [
@@ -583,7 +621,17 @@ export class PreviewStore {
     const session = await readJson(this.file, null)
     if (!session) return { status: 'closed' }
     if (!session.controlUrl || !session.token) return { status: 'unknown', reason: 'legacy preview session has no ownership control' }
-    if (session.project !== this.root || !isLoopbackUrl(session.controlUrl) || !/^[a-f0-9]{64}$/i.test(session.token)) {
+    if (typeof session.project !== 'string' || !isAbsolute(session.project) || !isLoopbackUrl(session.controlUrl) || !/^[a-f0-9]{64}$/i.test(session.token)) {
+      return { status: 'unknown', reason: 'preview session ownership data is invalid' }
+    }
+    let expectedProject
+    let sessionProject
+    try {
+      [expectedProject, sessionProject] = await Promise.all([realpath(this.root), realpath(session.project)])
+    } catch {
+      return { status: 'unknown', reason: 'preview project path cannot be resolved' }
+    }
+    if (sessionProject !== expectedProject) {
       return { status: 'unknown', reason: 'preview session ownership data is invalid' }
     }
     try {
@@ -617,7 +665,14 @@ export class PreviewStore {
     if (options.hostFixtures) daemonArgs.push('--host-fixtures', resolve(this.root, options.hostFixtures))
     if (options.wvBin) daemonArgs.push('--wv-bin', options.wvBin)
     if (options.simulatorCommand) daemonArgs.push('--simulator-command', options.simulatorCommand, '--simulator-prefix', JSON.stringify(options.simulatorPrefix ?? []))
-    const daemon = spawn(process.execPath, daemonArgs, { cwd: REPOSITORY_ROOT, detached: true, stdio: 'ignore', windowsHide: true })
+    const daemonLogPath = `${logPath}.daemon.log`
+    const daemonLog = await open(daemonLogPath, 'a', 0o600)
+    let daemon
+    let daemonError
+    try {
+      daemon = spawn(process.execPath, daemonArgs, { cwd: this.root, detached: true, stdio: ['ignore', daemonLog.fd, daemonLog.fd], windowsHide: true })
+      daemon.once('error', error => { daemonError = error })
+    } finally { await daemonLog.close() }
     daemon.unref()
     try {
       const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
@@ -628,18 +683,21 @@ export class PreviewStore {
         if (session?.token === token) return await waitForPreviewReady(this, timeoutMs, options.signal)
         const failure = await readJson(errorPath, null)
         if (failure) throw new AgentError(failure.code ?? 'ERR_PREVIEW_START_FAILED', failure.message ?? 'Preview daemon failed')
-        try { process.kill(daemon.pid, 0) } catch { break }
+        if (daemonError || daemon.exitCode !== null || daemon.signalCode !== null) {
+          throw new AgentError('ERR_PREVIEW_START_FAILED', `Preview daemon exited before readiness with code ${daemon.exitCode} and signal ${daemon.signalCode}${daemonError ? `: ${daemonError.message}` : ''}. See ${daemonLogPath}`)
+        }
         await sleep(100, options.signal)
       }
       throw new AgentError('ERR_PREVIEW_START_FAILED', `Preview daemon did not become ready. See ${logPath}`)
     } catch (error) {
       const session = await readJson(this.file, null)
       if (session?.token === token) {
-        try { await controlRequest(session.controlUrl, token, '/stop', { method: 'POST' }) } catch (stopError) {
+        try { await this.stop() } catch (stopError) {
           throw new AgentError(error?.code ?? 'ERR_PREVIEW_START_FAILED', `${error?.message ?? String(error)}. Preview cleanup failed: ${stopError.message}`, { cause: { error, stopError } })
         }
       } else {
-        try { process.kill(daemon.pid, 'SIGTERM') } catch {}
+        daemon.kill('SIGTERM')
+        await waitForProcessesExit([daemon.pid])
       }
       throw error
     }
@@ -649,9 +707,13 @@ export class PreviewStore {
     const session = await readJson(this.file, null)
     if (!session) return { status: 'closed' }
     if (session.controlUrl && session.token) {
-      try { await controlRequest(session.controlUrl, session.token, '/stop', { method: 'POST' }) } catch (error) { throw new AgentError('ERR_PREVIEW_STOP_FAILED', error.message, { cause: error }) }
+      let requestError
+      try { await controlRequest(session.controlUrl, session.token, '/stop', { method: 'POST' }) } catch (error) { requestError = error }
+      try { await waitForProcessesExit([session.pid, session.daemonPid]) } catch (error) {
+        throw new AgentError('ERR_PREVIEW_STOP_FAILED', requestError?.message ?? error.message, { cause: { requestError, error } })
+      }
     } else throw new AgentError('ERR_PREVIEW_STOP_FAILED', 'Preview session is not owned by this agent')
-    await rm(this.file, { force: true })
+    if ((await readJson(this.file, null))?.token === session.token) await rm(this.file, { force: true })
     return { status: 'closed', pid: session.pid, daemonPid: session.daemonPid }
   }
 
@@ -669,15 +731,39 @@ export class PreviewStore {
 
 async function waitForPreviewReady(preview, timeoutMs = DEFAULT_TIMEOUT_MS, signal) {
   const deadline = Date.now() + timeoutMs
+  let lastState
   while (Date.now() < deadline) {
     if (signal?.aborted) throw signal.reason ?? new AgentError('ERR_CANCELLED', 'Preview readiness wait cancelled')
     const state = await preview.status()
+    const failure = await readJson(`${preview.file}.error`, null)
+    if (failure) throw new AgentError(failure.code ?? 'ERR_PREVIEW_START_FAILED', failure.message ?? 'Preview daemon failed')
+    lastState = state
     if (state.status === 'ready') return state
     if (state.status === 'unknown') throw new AgentError('ERR_PREVIEW_STATE_UNKNOWN', state.reason ?? 'Preview state is unknown')
     if (state.status === 'closed') throw new AgentError('ERR_PREVIEW_START_FAILED', 'Preview closed before becoming ready')
+    const diagnostics = Array.isArray(state.state?.diagnostics) ? state.state.diagnostics : []
+    const errors = diagnostics.filter(diagnostic => diagnostic?.severity === 'error')
+    if (state.status === 'error' || state.state?.status === 'error' || errors.length) {
+      const message = errors.map(diagnostic => [diagnostic.code, diagnostic.message].filter(Boolean).join(': ')).join('\n')
+        || 'The simulator reported an error before the preview became ready.'
+      throw new AgentError('ERR_PREVIEW_BUILD_FAILED', message, { cause: { state: state.state, diagnostics: errors } })
+    }
     await sleep(100, signal)
   }
-  throw new AgentError('ERR_PREVIEW_READY_TIMEOUT', `Preview did not become ready within ${timeoutMs}ms`)
+  const diagnostics = Array.isArray(lastState?.state?.diagnostics) ? lastState.state.diagnostics : []
+  const lastObservation = lastState ? {
+    controlStatus: lastState.status,
+    simulatorStatus: lastState.state?.status ?? null,
+    revision: lastState.state?.revision ?? null,
+    stateError: lastState.stateError ?? null,
+    diagnostics: diagnostics.map(diagnostic => ({
+      severity: diagnostic.severity,
+      code: diagnostic.code,
+      message: diagnostic.message,
+    })),
+  } : null
+  throw new AgentError('ERR_PREVIEW_READY_TIMEOUT',
+    `Preview did not become ready within ${timeoutMs}ms. Last simulator state: ${JSON.stringify(lastObservation)}`)
 }
 
 export async function prepareRelease(projectRoot, version, options = {}) {

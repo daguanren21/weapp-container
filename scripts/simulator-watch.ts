@@ -411,7 +411,16 @@ export async function waitForSourceChange(project, ignoredRoots, signal, interva
 
 /** Public API only; no CompilerSession or source-tree imports. */
 export async function runCompilerWatch({ createCompilerContext, project, outputRoot, publisher, signal, waitForChange = waitForSourceChange, diagnosticsRoot, watchBackend = 'auto' }) {
-  const watchOptions = resolveWatchBackend(watchBackend).options
+  // Agent jobs, preview metadata and publications are outputs of this session.
+  // Feeding them back into the compiler resets live pages during interaction.
+  const ignoredRoots = [resolve(project, '.weapp-container'), resolve(project, '.weapp-vite'),
+    outputRoot, publisher.root, diagnosticsRoot].filter(Boolean).map(path => resolve(path))
+  const buildExcluded = ignoredRoots.map(root => new RegExp(`^${root.replaceAll('\\', '/').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:/|$)`))
+  const backendOptions = resolveWatchBackend(watchBackend).options
+  const watchOptions = {
+    ...backendOptions,
+    ignored: path => ignoredRoots.some(root => inside(root, resolve(project, path))),
+  }
   const managedCredit = publisher instanceof CreditReceiptPublisher
   let attempt = 0
   while (!signal.aborted) {
@@ -465,7 +474,7 @@ export async function runCompilerWatch({ createCompilerContext, project, outputR
         inlineConfig: {
           weapp: { hmr: { runtime: 'classic' } },
           server: { watch: { ...watchOptions } },
-          build: { outDir: outputRoot, watch: { chokidar: { ...watchOptions } } },
+          build: { outDir: outputRoot, watch: { chokidar: { ...backendOptions }, exclude: buildExcluded } },
           plugins: [...(diagnostics ? [diagnostics.pre, diagnostics.post] : []), controller.plugin],
         },
       })
@@ -629,16 +638,8 @@ export async function main(args = process.argv.slice(2), env = process.env) {
   }
 }
 
-function invokedAsMain() {
-  if (!process.argv[1]) return false
-  try {
-    return realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))
-  } catch {
-    return false
-  }
-}
-
-if (invokedAsMain()) {
+const directEntry = import.meta.main || process.argv[1]?.replaceAll('\\', '/').endsWith('/simulator-watch.mjs') || process.argv[1]?.replaceAll('\\', '/').endsWith('/simulator-watch.ts')
+if (directEntry) {
   main().then(code => { process.exitCode = code }).catch(error => {
     const code = error instanceof Error && error.code === 'ERR_SOURCE_CREDIT_CONTROL'
       ? ` ${error.code}` : ''

@@ -5,7 +5,9 @@ export default defineConfig({
   format: ["esm"],
   dts: true,
   clean: true,
+  copy: [{ from: 'compiler-compatibility.json', to: 'dist' }],
   target: 'node22',
   shims: true,
   failOnWarn: true,
+  deps: { neverBundle: ['typescript'] },
 })

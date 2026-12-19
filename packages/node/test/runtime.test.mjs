@@ -8,13 +8,19 @@ let artifact;
 before(async () => { artifact = await packArtifact({ projectPath: fileURLToPath(new URL('./fixture/', import.meta.url)) }); });
 after(async () => { if (artifact) await disposeArtifact(artifact); });
 async function launch(t, options = {}) {
-  const container = await createContainer({ pack: artifact.packPath, artifact, ...options });
+  // Runtime behavior tests do not exercise the default guest execution budget.
+  // Leave room for process contention in the full release suite.
+  const container = await createContainer({
+    pack: artifact.packPath, artifact, turnTimeoutMs: 5000, ...options,
+  });
   t.after(() => container.dispose());
   return container;
 }
 
 test('real QuickJS drives View events, bubbling, input and data', async t => {
-  const container = await launch(t);
+  // This test covers event behavior, not the default execution budget. Keep
+  // enough headroom for the same fixture under parallel CI load.
+  const container = await launch(t, { turnTimeoutMs: 5000 });
   const page = await container.renderPage('/pages/counter/index');
   await (await page.query('#increment')).tap();
   assert.equal(await page.data('count'), 1);
@@ -51,7 +57,9 @@ test('compatibilityVersion controls guest SDK metadata and rejects unknown profi
 });
 
 test('controlled Date, timer registration and nested microtasks share one clock', async t => {
-  const container = await launch(t, { nowMs: 1000 });
+  // This test exercises deterministic clock behavior, not the default guest
+  // execution budget. Leave room for process contention in the full release suite.
+  const container = await launch(t, { nowMs: 1000, turnTimeoutMs: 5000 });
   const page = await container.renderPage('/pages/counter/index');
   assert.deepEqual(await page.callMethod('readClock'), { now: 1000, date: 1000, performance: 0 });
   await page.callMethod('timing');
@@ -219,7 +227,8 @@ test('replacing a loaded session aborts old host calls before returning a fresh 
 
 
 test('flush drains nested nextTick frontiers as well as microtasks', async t => {
-  const container = await launch(t);
+  // This verifies queue-draining semantics, not the default execution budget.
+  const container = await launch(t, { turnTimeoutMs: 5000 });
   const page = await container.renderPage('/pages/counter/index');
   await page.callMethod('ticks');
   assert.equal(await page.data('count'), 4);

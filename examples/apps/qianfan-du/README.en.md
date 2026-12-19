@@ -7,7 +7,7 @@ This portrait game in Chinese features 100 stops across five seas. Choose a capt
 <a id="build"></a>
 ## Build and run
 
-Use Node.js 24.22.2+ (24.x) and pnpm 12.11.2 at the core repository root. Installation fetches the locked `@wevu/pixijs` package from npm. The build does not download source code.
+Use Node.js 24.22.2+ (24.x) and pnpm 12.11.2 at the core repository root. Installation fetches the pinned prerelease `@wevu/pixijs@0.1.1-dev.20261219.1` from npm. The build does not download source code.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -27,8 +27,8 @@ The [build script](build.mjs) checks types, then uses Vite to produce the browse
 <a id="implementation"></a>
 ## From the first frame to a win
 
-1. The [game entry](src/games/fleet.ts) uses `getViewportContent()` to subtract safe area insets and transforms touches into a 360 × 696 scene. Backgrounding pauses the game and clears pending input.
-2. The [loading scene](src/games/fleet/departure.ts) paints a ship before decoding either atlas, then loads them one by one. Retry only reloads missing images. The [container entry](src/container.ts) passes `host` to `startMiniGame` to translate touch coordinates and timestamps, and `loadImage` to decode inline PNGs. The [Web entry](src/web.ts) uses `startWebGame` with same-origin images.
+1. The [game entry](src/games/fleet.ts) uses `getViewportContent()` to subtract safe area insets and transforms touches into a 360 × 696 scene. Only the steering finger feeds `createFlickGesture()` to determine the dash direction. Backgrounding pauses the game and clears pending input.
+2. The [loading scene](src/games/fleet/departure.ts) paints a ship before decoding either atlas, then loads them one by one. Retry only reloads missing images. The [container entry](src/container.ts) uses `startContainerGame` for touches and timestamps and `imageSources` to map atlas paths to inline PNGs. The [Web entry](src/web.ts) uses `startWebGame` with same-origin images.
 3. The [voyage model](src/games/fleet/voyage.ts) advances in fixed steps. Edit `spawn()` and `follow()` to design new routes and formations. The [sea view](src/games/fleet/sea.ts) reuses sprites for positions, health and effects. The clock stops while choosing supplies.
 
 <a id="sources"></a>
