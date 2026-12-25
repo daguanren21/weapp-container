@@ -240,15 +240,12 @@ impl Session {
         if !has_partial_producer_ceiling(name) && !OFF_APIS.contains(&name) {
             return None;
         }
-        let default_manifest = if OFF_APIS.contains(&name)
-            && host_api_descriptor(name)
-                .and_then(|descriptor| descriptor.counterpart.as_deref())
-                .is_some_and(|counterpart| self.host_service_registered(counterpart))
-        {
-            CapabilitySupport::Partial
-        } else {
-            CapabilitySupport::Unsupported
-        };
+        let default_manifest =
+            if name == "wx.offMemoryWarning" && self.host_service_registered("wx.onMemoryWarning") {
+                CapabilitySupport::Partial
+            } else {
+                CapabilitySupport::Unsupported
+            };
         let manifest = self
             .manifest
             .capabilities
