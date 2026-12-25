@@ -6,8 +6,7 @@ use container_ir::{
     ModuleScope, Route, RouteKind, Template,
 };
 use container_simulator::{
-    MemoryWarningProviderMode, Simulator, SimulatorConfig, MEMORY_WARNING_LEVEL_CRITICAL,
-    MEMORY_WARNING_LEVEL_LOW,
+    MemoryWarningProviderMode, Simulator, SimulatorConfig, MEMORY_WARNING_LEVEL_LOW,
 };
 use serde_json::{json, Value};
 use std::fs;
@@ -284,6 +283,7 @@ fn ordinary_simulator_degrades_cleanly_without_provider() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_ordinary_simulator_supports_on_off_page_exit_app_unload_and_controlled_injection() {
+    use container_simulator::MEMORY_WARNING_LEVEL_CRITICAL;
     for declare in [true, false] {
         let pack = build_ordinary_pack(
             if declare {
@@ -410,27 +410,29 @@ exports.readGameLevel = function() { return gameLevel; };
     let game_json_sha = pack.write_blob(game_json);
     let game_js_sha = pack.write_blob(game_js);
 
-    let mut manifest = ContainerManifestV1::default();
-    manifest.schema_version = container_ir::GAME_MANIFEST_SCHEMA_VERSION;
+    let mut manifest = ContainerManifestV1 {
+        schema_version: container_ir::GAME_MANIFEST_SCHEMA_VERSION,
+        modules: vec![
+            Module {
+                id: "module:game.js".into(),
+                sha256: game_js_sha,
+                format: ModuleFormat::Commonjs,
+                scope: ModuleScope::App,
+                dependencies: Vec::new(),
+            },
+            Module {
+                id: "module:game.json".into(),
+                sha256: game_json_sha,
+                format: ModuleFormat::Json,
+                scope: ModuleScope::App,
+                dependencies: Vec::new(),
+            },
+        ],
+        ..Default::default()
+    };
     manifest.compiler.commit = "memory-warning-game-test".into();
     manifest.app.app_json = "game.json".into();
     manifest.app.entry_module = "game.js".into();
-    manifest.modules = vec![
-        Module {
-            id: "module:game.js".into(),
-            sha256: game_js_sha,
-            format: ModuleFormat::Commonjs,
-            scope: ModuleScope::App,
-            dependencies: Vec::new(),
-        },
-        Module {
-            id: "module:game.json".into(),
-            sha256: game_json_sha,
-            format: ModuleFormat::Json,
-            scope: ModuleScope::App,
-            dependencies: Vec::new(),
-        },
-    ];
     for name in [
         "wx.createCanvas",
         "wx.createCanvasContext",
